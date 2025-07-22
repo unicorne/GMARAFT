@@ -3,6 +3,7 @@ import torch.nn as nn
 import numpy as np
 import torch.nn.functional as F
 import math
+from .warp import warp_torch      # late import is fine – no circularity
 
 
 class EAE(nn.Module):
@@ -95,4 +96,88 @@ class PhotometricLoss(torch.nn.Module):
             return (inputs - outputs).abs().mean()
 
         return self.loss(inputs, outputs)
+    
+class LNCCLoss(nn.Module):
+    def __init__(self, window_size=9, eps=1e-5):
+        super(LNCCLoss, self).__init__()
+        self.window_size = window_size
+        self.eps = eps
+
+    def forward(self, I, J):
+        # assume I and J are [B, 1, H, W]
+        ndims = len(I.shape) - 2
+        sum_filter = torch.ones([1, 1] + [self.window_size] * ndims).to(I.device)
+
+        padding = self.window_size // 2
+        stride = 1
+
+        I2 = I * I
+        J2 = J * J
+        IJ = I * J
+
+        conv = F.conv2d if ndims == 2 else F.conv3d
+
+        I_sum = conv(I, sum_filter, stride=stride, padding=padding)
+        J_sum = conv(J, sum_filter, stride=stride, padding=padding)
+        I2_sum = conv(I2, sum_filter, stride=stride, padding=padding)
+        J2_sum = conv(J2, sum_filter, stride=stride, padding=padding)
+        IJ_sum = conv(IJ, sum_filter, stride=stride, padding=padding)
+
+        win_size = self.window_size ** ndims
+        u_I = I_sum / win_size
+        u_J = J_sum / win_size
+
+        cross = IJ_sum - u_J * I_sum - u_I * J_sum + u_I * u_J * win_size
+        I_var = I2_sum - 2 * u_I * I_sum + u_I * u_I * win_size
+        J_var = J2_sum - 2 * u_J * J_sum + u_J * u_J * win_size
+
+        cc = (cross * cross) / (I_var * J_var + self.eps)
+        return 1 - torch.mean(cc)
+
+# --------------------------------------------------------------------------- #
+#   Contrast‑agnostic soft‑Dice loss used by SynthMorph                      #
+# --------------------------------------------------------------------------- #
+
+class DiceLossSynth(nn.Module):
+    """
+    Soft Dice computed on *label maps*  ➜  contrast‑invariant.
+    Expects an *integer* mask for fixed & moving image.
+    Moving mask is warped with the deformation field.
+
+    Args
+    ----
+    num_classes : int   number of labels (incl. background).
+    smooth      : float additive smoothing term.
+    """
+    def __init__(self, num_classes: int, smooth: float = 1e-6):
+        super().__init__()
+        self.C       = num_classes
+        self.smooth  = smooth
+
+    def _one_hot(self, mask: torch.Tensor) -> torch.Tensor:
+        # mask:  [B,1,H,W]  or  [B,H,W]
+        if mask.dim() == 4:           # [B,1,H,W]
+            mask = mask.squeeze(1)
+        oh = F.one_hot(mask.long(), self.C)          # [B,H,W,C]
+        return oh.permute(0, 3, 1, 2).float()        # [B,C,H,W]
+
+    def forward(self,
+                flow:       torch.Tensor,
+                mov_mask:   torch.Tensor,
+                fix_mask:   torch.Tensor) -> torch.Tensor:
+
+        mov_oh  = self._one_hot(mov_mask)
+        fix_oh  = self._one_hot(fix_mask)
+
+        # bilinear warping of every channel keeps gradients
+        mov_warp = warp_torch(mov_oh, flow, mode='bilinear')
+
+        # Dice for every class, then mean over classes & batch
+        inter = (mov_warp * fix_oh).sum(dim=(2, 3))            # [B,C]
+        denom = (mov_warp + fix_oh).sum(dim=(2, 3))            # [B,C]
+        dice  = (2.0 * inter + self.smooth) / (denom + self.smooth)
+
+        # Return *negative* Dice ⇒ minimise ⇒ maximise overlap
+        return -dice.mean()
+
 

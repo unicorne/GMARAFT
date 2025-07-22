@@ -63,14 +63,17 @@ class GMARAFT_Denoiser(RAFTBase):
             image1 = torch.reshape(image1, (b * f, 1, h, w))
             image2 = torch.reshape(image2, (b * f, 1, h, w))
             context_image = torch.reshape(context_image, (b * f, 3, h, w))
+        if image1.max() > 1.5:    # crude but effective
+            image1 = image1 / 255.0
+            image2 = image2 / 255.0
+            context_image = context_image / 255.0    # if present
 
-        image1 = 2 * (image1 / 255.0) - 1.0
-        image2 = 2 * (image2 / 255.0) - 1.0
+        image1 = image1 * 2.0 - 1.0
+        image2 = image2 * 2.0 - 1.0
+        context_image = context_image * 2.0 - 1.0
 
         image1 = image1.contiguous()
         image2 = image2.contiguous()
-
-        context_image = 2 * (context_image / 255.0) - 1.0
         context_image = context_image.contiguous()
 
         hdim = self.hidden_dim
@@ -85,10 +88,9 @@ class GMARAFT_Denoiser(RAFTBase):
         corr_fn = CorrBlock(fmap1, fmap2, radius=self.corr_radius)
 
         # run the context network
+
         with autocast(enabled=True):
-            context_image_up = self.resnet(context_image)
-            context_image_up = 2 * ((context_image_up - context_image_up.min()) / (context_image_up.max() - context_image_up.min())) - 1
-            cnet = self.cnet(context_image_up)
+            cnet = self.cnet(context_image)
             net, inp = torch.split(cnet, [hdim, cdim], dim=1)
             net = torch.tanh(net)
             inp = torch.relu(inp)
@@ -122,9 +124,9 @@ class GMARAFT_Denoiser(RAFTBase):
         if test_mode:
             if reshape:
                 flow_up = torch.reshape(flow_up, (b, f, 2, h, w))
-            return coords1 - coords0, flow_up, context_image_up
+            return coords1 - coords0, flow_up, context_image
 
         if reshape:
-            context_image_up = torch.reshape(context_image, (b, f, 3, h, w))
+            context_image = torch.reshape(context_image, (b, f, 3, h, w))
 
-        return flow_predictions, context_image_up
+        return flow_predictions, context_image

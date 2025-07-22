@@ -26,6 +26,10 @@ class CriterionBase(torch.nn.Module):
             return TemporalSmooth(**args_dict)
         elif loss_name == 'denoiser':
             return torch.nn.MSELoss()
+        elif loss_name == 'lncc':
+            return LNCCLoss(**args_dict)
+        elif loss_name == 'dice':
+            return DiceLossSynth(**args_dict)
         else:
             raise NotImplementedError
 
@@ -45,7 +49,18 @@ class Criterion(CriterionBase):
         loss_dict = {}
         total_loss = 0
         flow_preds, context_up = y_pred
-        ref, mov, context = [x.cuda() for x in y_true]
+        #ref, mov, context = [x.cuda() for x in y_true]
+        """new code"""
+        if len(y_true) == 3:
+            ref, mov, context = [x.cuda() for x in y_true]
+            ref_mask = mov_mask = None
+            print("No masks in y_true, using None for ref_mask and mov_mask")
+        elif len(y_true) == 5:
+            print("Using masks in y_true")
+            ref, mov, context, ref_mask, mov_mask = [x.cuda() for x in y_true]
+        else:
+            raise ValueError("Expected 3 or 5 tensors in y_true.")
+        """new code end"""
         total_iters = len(flow_preds)
         for loss_name, loss_weight, loss_term in zip(self.loss_names, self.loss_weights, self.loss_list):
             partial_loss = 0
@@ -61,13 +76,22 @@ class Criterion(CriterionBase):
                     i_loss = loss_term(mov, warped)
                 elif loss_name == 'smooth':
                     i_loss = loss_term(i_flow, ref)
+                    print(f"Smooth per iteration: {i_loss.item()} (i_weight={i_weight})")
                 elif loss_name == 'temporal_smooth':
                     i_loss = loss_term(i_flow)
                 elif loss_name == 'denoiser':
                     i_loss = loss_term(context, context_up)
+                elif loss_name == 'dice':
+                    if ref_mask is None:
+                           raise RuntimeError("Dice loss needs masks – loader must supply them.")
+                    i_loss = loss_term(i_flow, mov_mask, ref_mask)
+                    maximum_mov_mask = mov_mask.max(dim=1, keepdim=True)[0]
+                    maximum_ref_mask = ref_mask.max(dim=1, keepdim=True)[0]
+                    print(f"Dice per iteration: {i_loss.item()} (i_weight={i_weight})")
                 else:
                     raise KeyError('loss_name not defined')
                 partial_loss += i_weight * loss_weight * i_loss
+                
 
             loss_dict[loss_name] = partial_loss
             total_loss += partial_loss
@@ -81,6 +105,7 @@ class Criterion(CriterionBase):
                     flow_predictions_backward = [-1 * self.stn(flow, flow) for flow in flow_predictions]
 
                     for i, (i_weight, i_flow) in enumerate(zip(i_weights, flow_in_loop)):
+                        print("Diffeomorphic loss iteration:", i)
                         if loss_name == 'photometric':
                             warped = warp_torch(ref, i_flow)
                             i_loss = loss_term(mov, warped)

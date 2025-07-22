@@ -1,6 +1,8 @@
 import torch
 import pathlib
+from train.utils import wandb_setup
 from .criterion import Criterion
+import wandb
 
 class BaseTrainer:
     def __init__(self, config, model, data_loader):
@@ -29,15 +31,16 @@ class BaseTrainer:
                                            amsgrad=config['optimizer']['args']['amsgrad'],
                                            eps=config['optimizer']['args']['eps'])
 
-
-
-        self.lr_scheduler = torch.optim.lr_scheduler.OneCycleLR(optimizer=self.optimizer,
-                                                                max_lr=0.00025,
-                                                                steps_per_epoch=len(self.data_loader),
-                                                                epochs=self.num_epochs,
-                                                                pct_start=0.05,
-                                                                cycle_momentum=False,
-                                                                anneal_strategy='linear')
+        steps_per_epoch = len(self.data_loader)   
+        total_iters     = steps_per_epoch * self.num_epochs
+        self.lr_scheduler = torch.optim.lr_scheduler.OneCycleLR(
+            optimizer          = self.optimizer,
+            max_lr             = 0.00025,
+            total_steps        = total_iters, 
+            pct_start          = 0.05,
+            cycle_momentum     = False,
+            anneal_strategy    = 'linear'
+        )
 
         self.criterion = Criterion(config['loss_functions']['args'])
 
@@ -102,6 +105,7 @@ class Trainer(BaseTrainer):
             train_log_dic = {}
             steps = 0
             for batch_idx, (data_blob, target) in enumerate(self.data_loader):
+                print(f"Epoch {epoch}, Batch {batch_idx + 1}/{len(self.data_loader)}")
                 self.optimizer.zero_grad()
                 ref_img, mov_img, context_img = [x.cuda() for x in data_blob]
                 flow_predictions = self.model(ref_img, mov_img, context_img)
