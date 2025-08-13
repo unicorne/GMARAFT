@@ -54,9 +54,9 @@ class Criterion(CriterionBase):
         if len(y_true) == 3:
             ref, mov, context = [x.cuda() for x in y_true]
             ref_mask = mov_mask = None
-            print("No masks in y_true, using None for ref_mask and mov_mask")
+            #print("No masks in y_true, using None for ref_mask and mov_mask")
         elif len(y_true) == 5:
-            print("Using masks in y_true")
+            #print("Using masks in y_true")
             ref, mov, context, ref_mask, mov_mask = [x.cuda() for x in y_true]
         else:
             raise ValueError("Expected 3 or 5 tensors in y_true.")
@@ -76,7 +76,7 @@ class Criterion(CriterionBase):
                     i_loss = loss_term(mov, warped)
                 elif loss_name == 'smooth':
                     i_loss = loss_term(i_flow, ref)
-                    print(f"Smooth per iteration: {i_loss.item()} (i_weight={i_weight})")
+                    #print(f"Smooth per iteration: {i_loss.item()} (i_weight={i_weight})")
                 elif loss_name == 'temporal_smooth':
                     i_loss = loss_term(i_flow)
                 elif loss_name == 'denoiser':
@@ -84,10 +84,12 @@ class Criterion(CriterionBase):
                 elif loss_name == 'dice':
                     if ref_mask is None:
                            raise RuntimeError("Dice loss needs masks – loader must supply them.")
-                    i_loss = loss_term(i_flow, mov_mask, ref_mask)
+                    warped_mask = warp_torch(mov_mask, i_flow)
+                    #i_loss = loss_term(i_flow, mov_mask, ref_mask)
+                    i_loss = loss_term(i_flow, warped_mask, ref_mask)
                     maximum_mov_mask = mov_mask.max(dim=1, keepdim=True)[0]
                     maximum_ref_mask = ref_mask.max(dim=1, keepdim=True)[0]
-                    print(f"Dice per iteration: {i_loss.item()} (i_weight={i_weight})")
+                    #print(f"Dice per iteration: {i_loss.item()} (i_weight={i_weight})")
                 else:
                     raise KeyError('loss_name not defined')
                 partial_loss += i_weight * loss_weight * i_loss

@@ -99,16 +99,17 @@ class Trainer(BaseTrainer):
         super().__init__(config , model, data_loader)
 
     def run(self):
-        for epoch in range(self.start_epoch, self.num_epochs + 1):
+        for epoch in range(self.start_epoch, self.num_epochs):
             FREQ = 1000
             FREQ_save = 20000
             train_log_dic = {}
             steps = 0
             for batch_idx, (data_blob, target) in enumerate(self.data_loader):
-                print(f"Epoch {epoch}, Batch {batch_idx + 1}/{len(self.data_loader)}")
+                #print(f"Epoch {epoch}, Batch {batch_idx + 1}/{len(self.data_loader)}")
                 self.optimizer.zero_grad()
                 ref_img, mov_img, context_img = [x.cuda() for x in data_blob]
-                flow_predictions = self.model(ref_img, mov_img, context_img)
+                #flow_predictions = self.model(ref_img, mov_img, context_img)
+                flow_predictions = self.model(ref_img, mov_img, ref_img)
                 loss_dic = self.criterion(flow_predictions, target)
                 loss = loss_dic['total_loss']
                 self.backwards(loss)
@@ -121,7 +122,7 @@ class Trainer(BaseTrainer):
                 if steps % FREQ == FREQ - 1:
                     train_log_dic = {k: v / FREQ for k, v in train_log_dic.items()}
                     print(f'{batch_idx}/{len(self.data_loader)}', train_log_dic)
-                    # print('loss', f'{batch_idx}/{len(self.data_loader)}', loss.item())
+                    print('loss', f'{batch_idx}/{len(self.data_loader)}', loss.item())
                     #
                     if not self.debug:
                         wandb.log(train_log_dic)

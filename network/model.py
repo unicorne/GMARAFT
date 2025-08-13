@@ -49,7 +49,7 @@ class GMARAFT_Denoiser(RAFTBase):
     def __init__(self):
         super(GMARAFT_Denoiser, self).__init__()
         self.fnet = BasicEncoder(output_dim=256, norm_fn='instance', num_input_channels=self.num_channels)
-        self.cnet = BasicEncoder(output_dim=self.hidden_dim + self.context_dim, norm_fn='batch', num_input_channels=3)
+        self.cnet = BasicEncoder(output_dim=self.hidden_dim + self.context_dim, norm_fn='batch', num_input_channels=1)
         self.update_block = GMAUpdateBlock(hidden_dim=self.hidden_dim)
         self.att = Attention(dim=self.context_dim, heads=self.num_heads, max_pos_size=160, dim_head=self.context_dim)
         self.resnet = ResNet(in_channels=3)
@@ -63,10 +63,6 @@ class GMARAFT_Denoiser(RAFTBase):
             image1 = torch.reshape(image1, (b * f, 1, h, w))
             image2 = torch.reshape(image2, (b * f, 1, h, w))
             context_image = torch.reshape(context_image, (b * f, 3, h, w))
-        if image1.max() > 1.5:    # crude but effective
-            image1 = image1 / 255.0
-            image2 = image2 / 255.0
-            context_image = context_image / 255.0    # if present
 
         image1 = image1 * 2.0 - 1.0
         image2 = image2 * 2.0 - 1.0
@@ -90,7 +86,7 @@ class GMARAFT_Denoiser(RAFTBase):
         # run the context network
 
         with autocast(enabled=True):
-            cnet = self.cnet(context_image)
+            cnet = self.cnet(image1)
             net, inp = torch.split(cnet, [hdim, cdim], dim=1)
             net = torch.tanh(net)
             inp = torch.relu(inp)

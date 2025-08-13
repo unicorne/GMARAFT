@@ -1,5 +1,6 @@
 # loader/loader_hdf5_pairwise.py
 import torch
+import numpy as np
 import torch.utils.data as data
 from pytorch_dataset import PairedHDF5ContrastDataset        # ← your code
                              
@@ -53,7 +54,22 @@ class HDF5PairwiseGMARAFT(data.Dataset):
         ref_mask  = sample["mask_template"]      # int tensor  [1,H,W]  or [H,W]
         mov_mask  = sample["mask_moving"]
 
+        # perprocessing
+        ref_img   = img_peprocessing_torch(ref_img)
+        mov_img   = img_peprocessing_torch(mov_img)
+        context   = img_peprocessing_torch(context)
+        ref_mask  = img_peprocessing_torch(ref_mask)
+        mov_mask  = img_peprocessing_torch(mov_mask)
+
         # ▸ data_blob  →  what the network needs
         # ▸ target     →  everything the criterion needs (images **and** masks)
         return (ref_img, mov_img, context), (ref_img, mov_img, context,
                                             ref_mask, mov_mask)
+    
+def img_preprocessing(img):
+    img = (img - np.min(img)) / (np.max(img) - np.min(img))
+    return img
+
+def img_peprocessing_torch(img):
+    img = (img - img.min()) / (img.max() - img.min())
+    return img

@@ -170,11 +170,11 @@ class DiceLossSynth(nn.Module):
         fix_oh  = self._one_hot(fix_mask)
 
         # bilinear warping of every channel keeps gradients
-        mov_warp = warp_torch(mov_oh, flow, mode='bilinear')
+        #mov_warp = warp_torch(mov_oh, flow, mode='bilinear')
 
         # Dice for every class, then mean over classes & batch
-        inter = (mov_warp * fix_oh).sum(dim=(2, 3))            # [B,C]
-        denom = (mov_warp + fix_oh).sum(dim=(2, 3))            # [B,C]
+        inter = (mov_mask * fix_oh).sum(dim=(2, 3))            # [B,C]
+        denom = (mov_mask + fix_oh).sum(dim=(2, 3))            # [B,C]
         dice  = (2.0 * inter + self.smooth) / (denom + self.smooth)
 
         # Return *negative* Dice ⇒ minimise ⇒ maximise overlap
